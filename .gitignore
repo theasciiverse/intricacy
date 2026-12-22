@@ -1,3 +1,5 @@
 /dist-newstyle/
 /intricacydb/
 /out/
+/cabal.project.local
+/av-build/

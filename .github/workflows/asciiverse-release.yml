@@ -5,10 +5,10 @@
 #
 # Each archive holds the intricacy binary with tutorial/ and initiation/
 # beside it, which the binary finds there (Mundanities.hs, getDataPath).
-# Linux only: the curses UI needs ncursesw through pkg-config, which macOS
-# has only from Homebrew (not portable), and Windows not at all. Builds run
-# on Ubuntu 22.04 and link glibc, gmp and ncursesw dynamically, so they run
-# on glibc 2.35 and newer.
+# Linux builds run on Ubuntu 22.04 and link glibc, gmp and ncursesw
+# dynamically, so they run on glibc 2.35 and newer; macOS builds link only
+# the system's libraries (its ncurses through asciiverse/mac-ncurses-pc.sh).
+# No Windows yet: PATCHES.md says what was tried.
 
 name: asciiverse-release
 
@@ -37,13 +37,20 @@ jobs:
         include:
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+          # GHC builds no cross compilers, so each Mac architecture on its own runner
+          - { target: x86_64-apple-darwin, os: macos-15-intel }
+          - { target: aarch64-apple-darwin, os: macos-15 }
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
 
       - name: System libraries
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libncurses-dev libgmp-dev pkg-config
 
       - uses: haskell-actions/setup@v2
@@ -53,6 +60,9 @@ jobs:
           cabal-version: "3.12.1.0"
 
       - name: Freeze
+        # the solver needs ncursesw from pkg-config, which asciiverse/build.sh
+        # sets up on macOS; the freeze only keys the Linux cache
+        if: runner.os == 'Linux'
         run: cabal freeze $FLAGS
 
       - uses: actions/cache/restore@v4
@@ -64,14 +74,7 @@ jobs:
             ${{ matrix.target }}-9.8.2-
 
       - name: Build
-        run: |
-          cabal build $FLAGS -j exe:intricacy
-          mkdir -p stage
-          cp "$(cabal list-bin $FLAGS exe:intricacy)" stage/
-          strip stage/intricacy
-          cp -r tutorial initiation stage/
-          cp COPYING README.md NEWS.md stage/
-          ls -la stage
+        run: sh asciiverse/build.sh
 
       - uses: actions/cache/save@v4
         if: always() && steps.cache.outputs.cache-hit != 'true'
@@ -93,8 +96,11 @@ jobs:
           name: ${{ matrix.target }}
           path: dist/*
 
+  # a target that fails to build is left out rather than holding back the
+  # others
   release:
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
