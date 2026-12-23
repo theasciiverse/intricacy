@@ -4,7 +4,8 @@
 # cabal flags (the release workflow sets them).
 #   Linux: against the system's ncursesw
 #   macOS: against the system's ncurses (asciiverse/mac-ncurses-pc.sh)
-#   Windows: not yet (PATCHES.md says what was tried)
+#   Windows (x64; GHC has no Windows ARM64): intricacy.exe with MSYS2's
+#       UCRT64 ncurses linked in (asciiverse/win-ncurses.sh)
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
@@ -14,12 +15,17 @@ case "$(uname -s)" in
   Darwin)
     sh asciiverse/mac-ncurses-pc.sh
     PKG_CONFIG_PATH="$root/av-build/pkgconfig" cabal build $FLAGS -j"$jobs" exe:intricacy ;;
-  *) echo "build.sh: no Windows build yet (PATCHES.md)" >&2; exit 1 ;;
+  *)
+    sh asciiverse/win-ncurses.sh
+    PATH="$root/av-build/ncurses/bin:$PATH" PKG_CONFIG_PATH="$root/av-build/ncurses/pkgconfig" cabal build $FLAGS -j"$jobs" exe:intricacy ;;
 esac
 rm -rf stage
 mkdir -p stage
 cp "$(cabal list-bin $FLAGS exe:intricacy)" stage/
-for b in stage/intricacy stage/intricacy.exe; do [ -f "$b" ] && command -v strip >/dev/null && strip "$b"; done; true
+# the .exe first: Windows shells answer [ -f stage/intricacy ] for it too
+for b in stage/intricacy.exe stage/intricacy; do
+  if [ -f "$b" ]; then command -v strip >/dev/null && strip "$b"; break; fi
+done
 cp -r tutorial initiation stage/
 cp COPYING README.md NEWS.md stage/
 if [ "$(uname -s)" = Darwin ]; then

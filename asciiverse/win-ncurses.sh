@@ -1,6 +1,4 @@
 #!/bin/sh
-# NOT USED YET: the Windows attempt of 2026-12-22, kept as the starting
-# point for the next one (PATCHES.md, Windows).
 # Windows only, for hscurses: MSYS2's UCRT64 ncurses (it draws in the
 # Windows console), static, in av-build/ncurses/, named the way hscurses
 # asks for it (extra-libraries: ncurses), with an ncursesw.pc for the
@@ -11,14 +9,21 @@
 # is at C:\msys64.
 set -eu
 msys=${MSYS2_ROOT:-/c/msys64}
-"$msys/usr/bin/pacman" -S --noconfirm --needed mingw-w64-ucrt-x86_64-ncurses mingw-w64-ucrt-x86_64-pkgconf >/dev/null
+"$msys/usr/bin/pacman" -S --noconfirm --needed mingw-w64-ucrt-x86_64-ncurses mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-gcc >/dev/null
 d="$PWD/av-build/ncurses"
 rm -rf "$d" && mkdir -p "$d/bin" "$d/lib" "$d/include/ncursesw" "$d/pkgconfig"
 cp "$msys"/ucrt64/bin/pkg-config.exe "$msys"/ucrt64/bin/pkgconf.exe "$msys"/ucrt64/bin/libpkgconf*.dll "$d/bin/" 2>/dev/null || true
 [ -f "$d/bin/pkg-config.exe" ] || cp "$d/bin/pkgconf.exe" "$d/bin/pkg-config.exe"
-cp "$msys/ucrt64/lib/libncursesw.a" "$d/lib/libncurses.a"
+# asciiverse/win-compat.c added to it: what ncurses needs from MSYS2's C
+# library that GHC's toolchain lacks
 cp "$msys/ucrt64/lib/libncursesw.a" "$d/lib/libncursesw.a"
-cp "$msys/ucrt64/lib/libncursesw.a" "$d/lib/libcurses.a"
+# ncurses' intrflush() steps aside for win-compat.c's (it always fails
+# without termios)
+PATH="$msys/ucrt64/bin:$PATH" objcopy --redefine-sym intrflush=_nc_av_unused_intrflush "$d/lib/libncursesw.a"
+PATH="$msys/ucrt64/bin:$PATH" gcc -O2 -fno-stack-protector -c asciiverse/win-compat.c -o "$d/win-compat.o"
+PATH="$msys/ucrt64/bin:$PATH" ar rs "$d/lib/libncursesw.a" "$d/win-compat.o"
+cp "$d/lib/libncursesw.a" "$d/lib/libncurses.a"
+cp "$d/lib/libncursesw.a" "$d/lib/libcurses.a"
 cp -r "$msys/ucrt64/include/ncursesw/." "$d/include/"
 cp -r "$msys/ucrt64/include/ncursesw/." "$d/include/ncursesw/"
 # static: every file that includes curses (hsc2hs's too) must say so, or
